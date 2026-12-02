@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { SessionHandle, TokenManager } from "@services/token-manager";
 import { MediaAssetResponseDto, MediaPurpose } from "@shared/types/api";
 import { PickedImage, prepareImageForUpload } from "@shared/utils/media-file";
+import { track } from "@core/analytics";
+import { describeFailure } from "@core/analytics/errors";
 
 /**
  * Uploads a picked image for `purpose`: converts/validates it, then runs the
@@ -18,7 +20,25 @@ export function useUpload(purpose: MediaPurpose) {
     PickedImage & { clientUploadId?: string; session?: SessionHandle }
   >({
     mutationFn: async ({ clientUploadId, session = TokenManager.captureSession(), ...image }) => {
-      const file = await prepareImageForUpload(image);
+      let file;
+      try {
+        file = await prepareImageForUpload(image);
+      } catch (error) {
+        // The picked file couldn't be read or converted: the upload never started.
+        const failure = describeFailure(error);
+        track(
+          "media_upload_failed",
+          {
+            operation_id: clientUploadId,
+            purpose,
+            failure_stage: "read",
+            error_code: failure.error_code === "UNKNOWN" ? "FILE_READ_FAILED" : failure.error_code,
+            retryable: failure.retryable,
+          },
+          { session },
+        );
+        throw error;
+      }
       return MediaService.uploadMedia(
         {
           uri: file.uri,

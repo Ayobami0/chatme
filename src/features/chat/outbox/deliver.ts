@@ -7,6 +7,11 @@ import { isStaleSession } from "@core/network/errors";
 import { log } from "@logging";
 import { applyMessages } from "../query/message-cache";
 import { OutboxEntry, useOutboxStore } from "../store/outbox";
+import {
+  trackDeliveryStarted,
+  trackSendConfirmed,
+  trackSendFailed,
+} from "../analytics/send-tracking";
 
 /** Sends in flight in this process, so a double tap or concurrent flush can't send twice. */
 const inFlight = new Set<string>();
@@ -19,17 +24,22 @@ const inFlight = new Set<string>();
  * Ownership is re-checked after every await. If the session ended (logout, another
  * account, or a re-login) the work stops before its next request and writes nothing:
  * not to the outbox, the message cache or the upload progress of the next session.
+ *
+ * `trigger` says why this attempt runs (first send, manual Retry, or resuming a send
+ * interrupted by a restart), for analytics.
  */
 export async function deliverOutboxEntry(
   queryClient: QueryClient,
   clientMessageId: string,
   ownerId: string,
+  trigger: "send" | "retry" | "resume" = "send",
 ) {
   const entry = useOutboxStore.getState().entries[clientMessageId];
   if (!entry || entry.senderId !== ownerId || inFlight.has(clientMessageId)) return;
 
   const session = TokenManager.captureSession();
   inFlight.add(clientMessageId);
+  trackDeliveryStarted(clientMessageId, trigger);
   try {
     await deliver(queryClient, entry, session);
   } finally {
@@ -52,6 +62,7 @@ async function deliver(
 
   update({ status: "pending" });
   const attachments = [...entry.attachments];
+  let stage: "media_upload" | "message_submission" = "media_upload";
 
   try {
     for (const [index, attachment] of attachments.entries()) {
@@ -73,6 +84,7 @@ async function deliver(
 
     const mediaIds = attachments.map((a) => a.mediaId!).filter(Boolean);
     session.assertCurrent();
+    stage = "message_submission";
     const message = await ConversationService.sendMessage(
       entry.conversationId,
       {
@@ -86,6 +98,7 @@ async function deliver(
     // Publish only into the session that sent it.
     session.assertCurrent();
     applyMessages(queryClient, entry.conversationId, [message]);
+    trackSendConfirmed(message, "api", session);
     useOutboxStore.getState().remove(clientMessageId);
     attachments.forEach((a) => MediaService.forgetUpload(a.clientUploadId));
   } catch (error) {
@@ -103,6 +116,7 @@ async function deliver(
     }
 
     log.warn("Message send failed", (error as Error)?.message);
+    trackSendFailed(clientMessageId, stage, error, session);
     update({ status: "failed" });
   }
 }
@@ -120,7 +134,7 @@ export function flushInterruptedSends(
       entry.senderId === ownerId &&
       entry.status === "pending"
     ) {
-      void deliverOutboxEntry(queryClient, entry.clientMessageId, ownerId);
+      void deliverOutboxEntry(queryClient, entry.clientMessageId, ownerId, "resume");
     }
   }
 }

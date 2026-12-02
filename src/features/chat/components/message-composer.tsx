@@ -1,3 +1,5 @@
+import { track } from "@core/analytics";
+import { permissionResult } from "@core/analytics/permissions";
 import { AppMediaAction, AppMediaUpload } from "@shared/components/app-media-upload";
 import { toast } from "@shared/components/app-toast";
 import {
@@ -83,6 +85,11 @@ export function MessageComposer(props: {
 
   const pickFromLibrary = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    track("permission_result", {
+      permission_type: "photos",
+      result: permissionResult(permission),
+      entry_point: "composer",
+    });
     if (!permission.granted) {
       Alert.alert(
         "Photo access needed",
@@ -100,7 +107,13 @@ export function MessageComposer(props: {
       selectionLimit: 10,
       quality: 0.8,
     });
-    if (!result.canceled) void addImages(result.assets);
+    if (result.canceled || result.assets.length === 0) return;
+    track("attachment_selected", {
+      entry_point: "composer",
+      message_type: "image",
+      attachment_count: result.assets.length,
+    });
+    void addImages(result.assets);
   };
 
   const send = () => {

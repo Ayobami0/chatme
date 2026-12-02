@@ -6,6 +6,7 @@ import { useAuth } from "@shared/context/auth-context";
 import { MessageAttachmentModel, MessageKind, MessageModel } from "@shared/types/models";
 import { deliverOutboxEntry, flushInterruptedSends } from "../outbox/deliver";
 import { OutboxAttachment, OutboxEntry, useOutboxStore } from "../store/outbox";
+import { conversationTypeOf, trackSendAttempted } from "../analytics/send-tracking";
 
 export type LocalMessage = MessageModel & { localStatus: OutboxEntry["status"] };
 
@@ -74,9 +75,8 @@ export function useMessageSender(
   const send = useCallback(
     (text: string, kind: MessageKind, attachments: OutboxAttachment[] = []) => {
       if (!user) return;
-      const clientMessageId = Crypto.randomUUID();
-      useOutboxStore.getState().put({
-        clientMessageId,
+      const entry: OutboxEntry = {
+        clientMessageId: Crypto.randomUUID(),
         conversationId,
         senderId: user.id,
         kind,
@@ -84,7 +84,10 @@ export function useMessageSender(
         attachments,
         createdAt: new Date().toISOString(),
         status: "pending",
-      });
+      };
+      useOutboxStore.getState().put(entry);
+      trackSendAttempted(entry, conversationTypeOf(queryClient, conversationId));
+      const { clientMessageId } = entry;
       void deliverOutboxEntry(queryClient, clientMessageId, user.id);
     },
     [conversationId, queryClient, user],
@@ -92,7 +95,7 @@ export function useMessageSender(
 
   const retry = useCallback(
     (clientMessageId: string) => {
-      if (user) void deliverOutboxEntry(queryClient, clientMessageId, user.id);
+      if (user) void deliverOutboxEntry(queryClient, clientMessageId, user.id, "retry");
     },
     [queryClient, user],
   );

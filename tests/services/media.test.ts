@@ -6,6 +6,7 @@ import { apiClient } from "@core/network/api";
 import { StaleSessionError } from "@core/network/errors";
 import { MediaService, UploadExpiredError } from "@services/media";
 import { useUploadProgressStore } from "@shared/store/upload-progress";
+import { recordAnalytics } from "../mocks/analytics";
 
 const post = apiClient.post as jest.Mock;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -90,6 +91,33 @@ describe("staged upload recovery", () => {
     expect(createCalls()).toBe(1);
     expect(transfer).toHaveBeenCalledTimes(1);
     expect(completeCalls()).toBe(2);
+  });
+
+  it("tracks one logical upload: a failed completion, a resumed attempt and one completion", async () => {
+    const analytics = recordAnalytics();
+    await analytics.ready();
+    analytics.clear();
+    let completeAttempts = 0;
+    post.mockImplementation(async (url: string) => {
+      if (url === "/media/uploads") return { data: { media: { id: "m1" }, upload: authorization() } };
+      if (++completeAttempts === 1) throw httpError(503);
+      return { data: { id: "m1", status: "ready" } };
+    });
+    const upload = { ...input, clientUploadId: "u-analytics" };
+
+    await expect(MediaService.uploadMedia(upload)).rejects.toBeInstanceOf(AxiosError);
+    await MediaService.uploadMedia(upload);
+    await MediaService.uploadMedia(upload); // reusing the completed asset is not new upload work
+
+    expect(analytics.events.map((e) => [e.name, e.params.attempt_number, e.params.resume_stage ?? e.params.failure_stage])).toEqual([
+      ["media_upload_started", 1, "none"],
+      ["media_upload_failed", 1, "completion"],
+      ["media_upload_started", 2, "completion"],
+      ["media_upload_completed", 2, undefined],
+    ]);
+    expect(new Set(analytics.events.map((e) => e.params.operation_id))).toEqual(new Set(["u-analytics"]));
+    expect(analytics.named("media_upload_failed")[0].params).toMatchObject({ error_code: "HTTP_503", retryable: "true" });
+    expect(JSON.stringify(analytics.events)).not.toContain("a.jpg"); // no filenames
   });
 
   it("reuses a completed asset when a later step (e.g. avatar assignment) failed", async () => {

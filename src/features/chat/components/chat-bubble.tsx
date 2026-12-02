@@ -1,3 +1,4 @@
+import { track } from "@core/analytics";
 import { AppText } from "@components";
 import { AppAvatar } from "@shared/components/app-avatar";
 import {
@@ -179,12 +180,32 @@ export function TypingChatBubble(props?: {
   );
 }
 
+/** Attachments already reported this process, so list remounts don't repeat the event. */
+const reportedAttachments = new Set<string>();
+
+/**
+ * `onLoad`/`onError` props that report a server attachment loading for viewing (or
+ * failing to) once. Local previews of unsent attachments are not views.
+ */
+function attachmentTracking(message: MessageModel, index: number, url?: string | null) {
+  const key = `${message.id}:${index}`;
+  const report = (opened: boolean, reason?: "load_error" | "missing_url") => {
+    if (reportedAttachments.has(key)) return;
+    reportedAttachments.add(key);
+    if (opened) track("attachment_opened", { message_type: "image" });
+    else track("attachment_open_failed", { message_type: "image", reason });
+  };
+  if (!url?.startsWith("http")) return {};
+  return { onLoad: () => report(true), onError: () => report(false, "load_error") };
+}
+
 function ChatBubbleImageAttachment({ message }: { message: MessageModel }) {
   if (message.attachments?.length == 1)
     return (
       <View className="size-[200]">
         <View className="flex-1">
           <Image
+            {...attachmentTracking(message, 0, message.attachments[0].url)}
             source={{ uri: message.attachments[0].url }}
             style={{ height: "100%", width: "100%", borderRadius: 8 }}
           />
@@ -199,6 +220,7 @@ function ChatBubbleImageAttachment({ message }: { message: MessageModel }) {
           {message.attachments.map((item, i) => (
             <View key={i} className="flex-1">
               <Image
+                {...attachmentTracking(message, i, item.url)}
                 source={{ uri: item.url }}
                 style={{ height: "100%", width: "100%", borderRadius: 8 }}
               />
@@ -218,6 +240,7 @@ function ChatBubbleImageAttachment({ message }: { message: MessageModel }) {
           <View key={index} className="w-1/2 aspect-square p-0.5">
             <View className="flex-1 rounded-md overflow-hidden">
               <Image
+                {...attachmentTracking(message, index, item.url)}
                 source={{ uri: item.url ?? "" }}
                 style={{ height: "100%", width: "100%", borderRadius: 8 }}
               />

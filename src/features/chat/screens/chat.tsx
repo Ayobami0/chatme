@@ -25,6 +25,7 @@ import { setActiveConversation } from "@features/notifications/active-conversati
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  AppState,
   Alert,
   FlatList,
   Pressable,
@@ -36,7 +37,7 @@ import {
   TypingChatBubble,
 } from "../components/chat-bubble";
 import { useAuth } from "@shared/context/auth-context";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppColor } from "@shared/theme/color";
 import { useColorScheme } from "nativewind";
 import { useConversationSync } from "../hooks/use-conversation-sync";
@@ -46,6 +47,9 @@ import { ParticipantReceipt, useReadReceipts } from "../hooks/use-read-receipts"
 import { MessageComposer } from "../components/message-composer";
 import { ConversationNotFound } from "../components/conversation-not-found";
 import { isCredentialRejection, isNotFound } from "@core/network/errors";
+import { track } from "@core/analytics";
+import { resolvePendingEntry } from "@shared/navigation/analytics";
+import { trackReceipts } from "../analytics/send-tracking";
 
 type ChatScreenProps = {
   conversationId: string;
@@ -92,6 +96,34 @@ export default function ChatScreen(props: ChatScreenProps) {
     return () => setActiveConversation(null);
   }, [isFocused, conversationId]);
 
+  // Analytics: a visit is the resolved conversation visible in the foreground. Coming
+  // back to it (refocus or returning to the app) is a new visit; rerenders are not.
+  const [appActive, setAppActive] = useState(AppState.currentState !== "background");
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) =>
+      setAppActive(state === "active"),
+    );
+    return () => subscription.remove();
+  }, []);
+  const conversationType = conversation?.type;
+  const unavailable = isCredentialRejection(detailsError) || isNotFound(detailsError);
+  useEffect(() => {
+    if (unavailable) {
+      resolvePendingEntry(conversationId, "unavailable");
+      return;
+    }
+    if (!isFocused || !appActive || !conversationType) return;
+    const entryPoint = resolvePendingEntry(conversationId, "opened");
+    track("conversation_opened", { conversation_type: conversationType, entry_point: entryPoint });
+  }, [isFocused, appActive, conversationType, conversationId, unavailable]);
+
+  // First delivery/read receipts for this device's confirmed sends (deduplicated).
+  useEffect(() => {
+    if (conversation && user) {
+      trackReceipts({ conversation, messages: sync.messages, receipts, selfId: user.id });
+    }
+  }, [conversation, sync.messages, receipts, user]);
+
   // The failed state is otherwise only an icon, so tell screen-reader users when a send fails.
   const failedCount = sender.localMessages.filter((m) => m.localStatus === "failed").length;
   const previousFailedCount = useRef(failedCount);
@@ -113,7 +145,7 @@ export default function ChatScreen(props: ChatScreenProps) {
   const chatBg =
     colorScheme === "dark" ? AppColor.neutral700 : AppColor.primary50;
 
-  if (isCredentialRejection(detailsError) || isNotFound(detailsError)) {
+  if (unavailable) {
     return <ConversationNotFound />;
   }
 
@@ -156,11 +188,18 @@ export default function ChatScreen(props: ChatScreenProps) {
         conversation={conversation ?? undefined}
         isLoading={sync.isLoading}
         historyFailed={historyFailed}
-        onRetryHistory={() => void sync.retryHistory()}
+        onRetryHistory={() => {
+          track("history_retry_started", { load_kind: "initial" });
+          void sync.retryHistory();
+        }}
         hasOlder={sync.hasOlder}
         isFetchingOlder={sync.isFetchingOlder}
         olderFailed={Boolean(sync.olderError)}
-        onLoadOlder={() => void sync.fetchOlder()}
+        onLoadOlder={() => {
+          // Scrolling doesn't load older pages after a failure, so this is the Retry press.
+          if (sync.olderError) track("history_retry_started", { load_kind: "older_page" });
+          void sync.fetchOlder();
+        }}
         onFailedPress={onFailedPress}
       />
       <MessageComposer

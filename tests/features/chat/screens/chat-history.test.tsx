@@ -50,6 +50,7 @@ import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { ConversationService } from "@services/conversation";
 import ChatScreen from "@features/chat/screens/chat";
+import { recordAnalytics } from "../../../mocks/analytics";
 
 const getMessages = ConversationService.getConversationMessages as jest.Mock;
 const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
@@ -132,5 +133,46 @@ describe("ChatScreen initial history", () => {
 
     expect(screen.getByText("cached")).toBeTruthy();
     expect(screen.queryByText("Couldn't load messages")).toBeNull();
+  });
+});
+
+describe("ChatScreen analytics", () => {
+  let analytics: ReturnType<typeof recordAnalytics>;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    getMessages.mockReset();
+    client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    analytics = recordAnalytics();
+    await analytics.ready();
+    analytics.clear();
+  });
+
+  it("tracks one visit per opening, not per rerender", async () => {
+    getMessages.mockResolvedValue(page(["hello"]));
+    await renderChat();
+    await act(async () => {
+      screen.rerender(
+        <QueryClientProvider client={client}>
+          <ChatScreen conversationId="c1" />
+        </QueryClientProvider>,
+      );
+    });
+
+    expect(analytics.named("conversation_opened")).toHaveLength(1);
+    expect(analytics.named("conversation_opened")[0].params.conversation_type).toBe("direct");
+  });
+
+  it("reports an initial history failure once, and the deliberate retry", async () => {
+    getMessages.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(page(["hello"]));
+    await renderChat();
+
+    expect(analytics.named("history_load_failed").map((e) => e.params.load_kind)).toEqual(["initial"]);
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText("Retry loading messages"));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(analytics.named("history_retry_started").map((e) => e.params.load_kind)).toEqual(["initial"]);
+    expect(analytics.named("history_load_failed")).toHaveLength(1);
   });
 });

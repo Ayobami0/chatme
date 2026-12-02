@@ -5,6 +5,7 @@ import { isStaleSession } from "@core/network/errors";
 import { useEffect, useRef } from "react";
 import { useConversationMessages } from "../query";
 import { applyMessages } from "../query/message-cache";
+import { trackSendConfirmed } from "../analytics/send-tracking";
 
 const NO_MESSAGES: MessageModel[] = [];
 
@@ -25,6 +26,8 @@ export function useConversationSync(conversationId: string) {
     const onMessage = (message: MessageModel) => {
       if (message.conversationId !== conversationId) return;
       applyMessages(queryClient, conversationId, [message]);
+      // The socket echo of this device's own send confirms it too (deduplicated).
+      trackSendConfirmed(message, "socket");
     };
 
     socket.on("message.created", onMessage);

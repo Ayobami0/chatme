@@ -22,7 +22,9 @@ export type PickedImage = {
   fileSize?: number | null;
 };
 
-export class UnsupportedMediaError extends Error {}
+export class UnsupportedMediaError extends Error {
+  name = "UnsupportedMediaError";
+}
 
 const isAllowed = (type?: string | null): type is AllowedContentType =>
   !!type && (ALLOWED_CONTENT_TYPES as readonly string[]).includes(type);
