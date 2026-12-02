@@ -47,3 +47,8 @@ example
 
 # test output
 coverage/
+
+# Firebase config files (per environment; supplied via env vars)
+google-services.json
+GoogleService-Info.plist
+/firebase/

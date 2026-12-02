@@ -1,11 +1,13 @@
 import { AppAvatar, AppButton, AppText, AppView } from "@components";
 import { useAuth } from "@shared/context/auth-context";
 import { useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert, Switch, View } from "react-native";
+import { setCollectionEnabled, useAnalyticsPreferences } from "@core/analytics";
 
 export default function SettingsScreen() {
   const { user, logout } = useAuth();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const analyticsEnabled = useAnalyticsPreferences((s) => s.collectionEnabled);
 
   // Logging out ends the session; the root route guards drop the app's history,
   // so Back can't return to signed-in screens.
@@ -38,6 +40,19 @@ export default function SettingsScreen() {
               {user?.phoneNumber}
             </AppText>
           </View>
+        </View>
+        <View className="flex-row items-center gap-4">
+          <View className="flex-1">
+            <AppText variant="body-md-semibold">Share usage analytics</AppText>
+            <AppText variant="body-sm-regular" color="subtext">
+              Usage data helps improve ChatMe. Messages, contacts and phone numbers are never included.
+            </AppText>
+          </View>
+          <Switch
+            value={analyticsEnabled}
+            onValueChange={setCollectionEnabled}
+            accessibilityLabel="Share usage analytics"
+          />
         </View>
         <View className="flex-1 justify-end pb-6">
           <AppButton
