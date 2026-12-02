@@ -1,6 +1,7 @@
 import { useRealtime } from "@components";
 import { MessageModel } from "@shared/types/models";
 import { useQueryClient } from "@tanstack/react-query";
+import { isStaleSession } from "@core/network/errors";
 import { useEffect, useRef } from "react";
 import { useConversationMessages } from "../query";
 import { applyMessages } from "../query/message-cache";
@@ -38,8 +39,17 @@ export function useConversationSync(conversationId: string) {
     if (reconcileVersion !== initialVersion.current) void refetch();
   }, [reconcileVersion, refetch]);
 
+  // Only a failure with nothing cached is a history error: if a later refresh fails,
+  // the cached messages stay on screen. An ended session's response is not an error.
+  const historyError =
+    messagesQuery.isError && !messagesQuery.data && !isStaleSession(messagesQuery.error)
+      ? messagesQuery.error
+      : null;
+
   return {
     messages: messagesQuery.data?.items ?? NO_MESSAGES,
+    historyError,
+    retryHistory: refetch,
     isFetching: messagesQuery.isFetching,
     isLoading: messagesQuery.isPending,
     hasOlder: messagesQuery.hasOlder,

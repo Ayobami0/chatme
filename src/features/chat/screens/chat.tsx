@@ -102,6 +102,14 @@ export default function ChatScreen(props: ChatScreenProps) {
     previousFailedCount.current = failedCount;
   }, [failedCount]);
 
+  // Likewise announce when the conversation's history can't be loaded.
+  const historyFailed = Boolean(sync.historyError);
+  useEffect(() => {
+    if (historyFailed) {
+      AccessibilityInfo.announceForAccessibility("Couldn't load messages. Retry is available.");
+    }
+  }, [historyFailed]);
+
   const chatBg =
     colorScheme === "dark" ? AppColor.neutral700 : AppColor.primary50;
 
@@ -147,6 +155,8 @@ export default function ChatScreen(props: ChatScreenProps) {
         typing={presence.typingUserIds.length > 0}
         conversation={conversation ?? undefined}
         isLoading={sync.isLoading}
+        historyFailed={historyFailed}
+        onRetryHistory={() => void sync.retryHistory()}
         hasOlder={sync.hasOlder}
         isFetchingOlder={sync.isFetchingOlder}
         olderFailed={Boolean(sync.olderError)}
@@ -271,6 +281,8 @@ function ChatBody(props: {
   typing: boolean;
   conversation?: ConversationModel;
   isLoading: boolean;
+  historyFailed: boolean;
+  onRetryHistory: () => void;
   hasOlder: boolean;
   isFetchingOlder: boolean;
   olderFailed: boolean;
@@ -326,10 +338,29 @@ function ChatBody(props: {
     [conversation],
   );
 
+  const historyErrorView = (
+    <View className="items-center py-2 gap-1">
+      <AppText variant="body-sm-regular" color="subtext">
+        Couldn&apos;t load messages
+      </AppText>
+      <Pressable
+        onPress={props.onRetryHistory}
+        accessibilityRole="button"
+        accessibilityLabel="Retry loading messages"
+      >
+        <AppText variant="body-sm-medium" color="primary">
+          Retry
+        </AppText>
+      </Pressable>
+    </View>
+  );
+
   if (rows.length === 0 && !typing) {
     return (
       <View className="flex-1 items-center justify-center">
-        {props.isLoading ? (
+        {props.historyFailed ? (
+          historyErrorView
+        ) : props.isLoading ? (
           <ActivityIndicator />
         ) : (
           <AppText variant="body-md-medium" color="subtext">
@@ -355,14 +386,21 @@ function ChatBody(props: {
       onEndReachedThreshold={0.5}
       ListHeaderComponent={typing ? <TypingChatBubble forGroup={isGroupChat} /> : null}
       ListFooterComponent={
-        props.isFetchingOlder ? (
+        // Only unsent local messages are showing; history itself failed to load.
+        props.historyFailed ? (
+          historyErrorView
+        ) : props.isFetchingOlder ? (
           <ActivityIndicator className="py-2" />
         ) : props.olderFailed ? (
           <View className="items-center py-2 gap-1">
             <AppText variant="body-sm-regular" color="subtext">
               Couldn&apos;t load older messages
             </AppText>
-            <Pressable onPress={props.onLoadOlder} accessibilityRole="button">
+            <Pressable
+              onPress={props.onLoadOlder}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading older messages"
+            >
               <AppText variant="body-sm-medium" color="primary">
                 Retry
               </AppText>
