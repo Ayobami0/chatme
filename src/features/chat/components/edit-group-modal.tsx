@@ -6,7 +6,7 @@ import {
 } from "@components";
 import BottomSheet, { BottomSheetView } from "@gorhom/bottom-sheet";
 import { SolidAddAPhotoSvg } from "@shared/components/svgs/icons";
-import { useUpload } from "@shared/hooks/use-upload";
+import { useRetainedUpload } from "@shared/hooks/use-upload";
 import { AppColor } from "@shared/theme/color";
 import { GroupConversationModel } from "@shared/types/models";
 import {
@@ -41,7 +41,7 @@ export function EditGroupModal({
   const [newImage, setNewImage] = useState<ImagePicker.ImagePickerAsset>();
   const hasNewImage = Boolean(newImage);
 
-  const { upload, isPending: isUploading } = useUpload("group_avatar");
+  const { upload, release, isPending: isUploading } = useRetainedUpload("group_avatar");
   const updateGroupMutation = useUpdateGroupConversation();
   const setAvatarMutation = useSetGroupAvatar();
 
@@ -55,7 +55,13 @@ export function EditGroupModal({
       setImageUri(conversation.avatarUrl ?? undefined);
       setNewImage(undefined);
     }
-  }, [isVisible, conversation]);
+    // Opening or closing the form discards any unfinished upload of a previous selection.
+    release();
+    // Reset only when the form opens/closes or targets another group: a cache update
+    // after a partly successful Save (renamed, avatar not yet set) must keep the
+    // selected photo and its upload so Save can be retried.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVisible, conversation.id, release]);
 
   const handlePickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -66,6 +72,7 @@ export function EditGroupModal({
     });
 
     if (!result.canceled && result.assets[0]?.uri) {
+      release(); // a different image needs its own upload
       setImageUri(result.assets[0].uri);
       setNewImage(result.assets[0]);
     }
@@ -89,13 +96,14 @@ export function EditGroupModal({
       }
 
       if (newImage) {
+        // Retrying reuses the same upload: only unfinished stages run again, and an
+        // asset that completed but wasn't assigned is reused.
         const uploaded = await upload(newImage);
-        if (uploaded?.id) {
-          await setAvatarMutation.mutateAsync({
-            conversationId: conversation.id,
-            mediaId: uploaded.id,
-          });
-        }
+        await setAvatarMutation.mutateAsync({
+          conversationId: conversation.id,
+          mediaId: uploaded.id,
+        });
+        release();
       }
 
       Toast.show({ type: "success", text1: "Group details updated" });
@@ -137,6 +145,8 @@ export function EditGroupModal({
               activeOpacity={0.8}
               className="size-32 bg-primary-50 items-center justify-center rounded-full self-center overflow-hidden"
               onPress={handlePickImage}
+              accessibilityRole="button"
+              accessibilityLabel="Change group photo"
             >
               {imageUri ? (
                 <Image
