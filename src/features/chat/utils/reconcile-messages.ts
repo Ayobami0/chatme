@@ -47,7 +47,12 @@ export function reconcileMessages(
   return result.sort(byCreatedAt);
 }
 
-/** Updates the conversation-list preview if `message` is newer than the current latest message. */
+/**
+ * Updates the conversation-list preview with `message` when it is the latest message.
+ * A copy of the message already previewed replaces it only if it is a newer revision
+ * (see `isNewerRevision`), so a delayed older snapshot can't undo an edit or deletion.
+ * A different message replaces it only if it isn't older.
+ */
 export function withLatestMessage(
   conversations: ConversationModel[] | undefined,
   message: MessageModel,
@@ -57,8 +62,11 @@ export function withLatestMessage(
   return conversations.map((conversation) => {
     if (conversation.id !== message.conversationId) return conversation;
 
-    const latestAt = conversation.latestMessage?.createdAt;
-    if (latestAt && Date.parse(latestAt) > Date.parse(message.createdAt)) {
+    const latest = conversation.latestMessage;
+    if (latest?.id === message.id) {
+      const previewed = { version: latest.version, deletedAt: latest.deletedAt } as MessageModel;
+      if (!isNewerRevision(previewed, message)) return conversation;
+    } else if (latest && Date.parse(latest.createdAt) > Date.parse(message.createdAt)) {
       return conversation;
     }
 
@@ -70,6 +78,8 @@ export function withLatestMessage(
         kind: message.kind,
         preview: message.text ?? (message.attachments?.length ? "Attachment" : ""),
         createdAt: message.createdAt,
+        version: message.version,
+        deletedAt: message.deletedAt,
       },
       lastActivityAt: message.createdAt,
     };

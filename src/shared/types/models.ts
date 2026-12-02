@@ -46,6 +46,9 @@ export interface MessagePreviewModel {
   kind: MessageKind;
   preview: string;
   createdAt: string;
+  /** Revision of the previewed message, kept locally so older copies can't replace it. */
+  version?: number;
+  deletedAt?: string | null;
 }
 
 export interface BaseConversationModel {
