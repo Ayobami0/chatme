@@ -29,7 +29,7 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import Toast from "react-native-toast-message";
 import { useCreateGroup, useSearchUsers } from "../query";
-import { useUpload } from "@shared/hooks";
+import { useRetainedUpload } from "@shared/hooks";
 import { useDeviceContactMatches } from "../hooks/use-device-contact-matches";
 import { openConversation } from "@features/chat/navigation";
 
@@ -53,13 +53,18 @@ export function NewGroupModal({ isVisible, onClose }: NewGroupModalProps) {
   const closeIconColor = useThemeColor("foreground");
 
   const resetState = () => {
+    release();
     setStep(1);
     setSelectedUserIds([]);
     setSelectedUsers([]);
     setGroupName("");
     setImage(undefined);
   };
-  const { upload, isPending } = useUpload("group_avatar");
+  const { upload, release, isPending } = useRetainedUpload("group_avatar");
+  const selectImage = (next?: ImagePicker.ImagePickerAsset) => {
+    release(); // a different image needs its own upload
+    setImage(next);
+  };
 
   const handleClose = () => {
     resetState();
@@ -84,7 +89,8 @@ export function NewGroupModal({ isVisible, onClose }: NewGroupModalProps) {
 
   const createGroup = async () => {
     try {
-      // The avatar is optional; only upload when one was picked.
+      // The avatar is optional; only upload when one was picked. A retry after a failed
+      // creation reuses the same upload (and its completed asset) instead of starting over.
       const avatar = image ? await upload(image) : undefined;
       const conversation = await createGroupMutation.mutateAsync({
         name: groupName.trim(),
@@ -152,7 +158,7 @@ export function NewGroupModal({ isVisible, onClose }: NewGroupModalProps) {
                 setGroupName={setGroupName}
                 selectedUsers={selectedUsers}
                 image={image}
-                setImage={setImage}
+                setImage={selectImage}
               />
             )}
           </View>
