@@ -98,3 +98,17 @@ git config --local core.hooksPath .githooks
 
 GitHub Actions (`.github/workflows/testing.yml`) runs the same `verify` on every push and pull request.
 
+
+## Analytics
+
+The app sends app-observed events to Firebase Analytics through one typed wrapper (`src/core/analytics`). The event contract, identity and deduplication rules, and dashboard definitions are in [docs/analytics-tracking-plan.md](docs/analytics-tracking-plan.md).
+
+Analytics needs a development build (not Expo Go) and a Firebase project per environment. Put the paths in `.env.local` (git-ignored); on EAS, use file environment variables:
+
+```bash
+GOOGLE_SERVICES_JSON=./firebase/dev/google-services.json
+GOOGLE_SERVICE_INFO_PLIST=./firebase/dev/GoogleService-Info.plist
+EXPO_PUBLIC_APP_ENV=development   # or production
+```
+
+Then run `npx expo prebuild --clean` and `npx expo run:android` / `run:ios`. Without both files, the Firebase plugins are left out and analytics is a no-op.
