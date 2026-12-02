@@ -21,6 +21,7 @@ import { endSession } from "@shared/session/end-session";
 import { isCredentialRejection, isStaleSession } from "@core/network/errors";
 import { withTimeout } from "@shared/utils/async";
 import { log } from "@logging";
+import { identify, resetIdentity, track } from "@core/analytics";
 import { unregisterFromPushNotifications } from "@features/notifications/push-registration";
 
 const LOGOUT_REVOKE_TIMEOUT_MS = 5_000;
@@ -105,14 +106,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // The one path for ending a session, whether from logout or from rejected credentials.
   // Concurrent callers share the same run.
-  const endLocalSession = useCallback(() => {
+  const endLocalSession = useCallback((kind: "user" | "session_expired" = "session_expired") => {
     endingSession.current ??= (async () => {
+      const hadAccount = Boolean(userIdRef.current);
       try {
         const cachedUser = await StorageService.get<UserModel>(
           StorageKey.CachedUser,
         ).catch(() => undefined);
         await endSession(queryClient, userIdRef.current ?? cachedUser?.id);
       } finally {
+        // Tracked while still identified as the ending account, then forget it, so
+        // nothing later is attributed to it (or the next account's events to it).
+        if (hadAccount) track("logout_completed", { logout_kind: kind });
+        resetIdentity();
         setSessionState((prev) => ({
           ...prev,
           authStatus: "unauthenticated",
@@ -128,8 +134,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return endingSession.current;
   }, [queryClient]);
 
+  // Analytics identity follows the signed-in account (including a restored session).
+  const signedInId = sessionState.authStatus === "authenticated" ? sessionState.user?.id : undefined;
   useEffect(() => {
-    TokenManager.setOnUnauthenticatedListener(() => void endLocalSession());
+    if (signedInId) identify(signedInId);
+  }, [signedInId]);
+
+  // Onboarding is entering and leaving the profile-setup stage after signing in.
+  // A cold start that restores a session mid-setup is not a new start.
+  const stage = sessionState.initialized ? getSessionStage(sessionState) : undefined;
+  const previousStage = useRef(stage);
+  const { profileFlowStage } = sessionState;
+  const hasAvatar = Boolean(sessionState.user?.avatarUrl);
+  useEffect(() => {
+    const previous = previousStage.current;
+    previousStage.current = stage;
+    if (previous === "signed-out" && stage === "profile-setup") {
+      track("onboarding_started", { entry_step: profileFlowStage === "image" ? "image" : "name" });
+    } else if (previous === "profile-setup" && stage === "app") {
+      // Skipping the optional photo still completes setup.
+      track("onboarding_completed", { photo_added: hasAvatar });
+    }
+  }, [stage, profileFlowStage, hasAvatar]);
+
+  useEffect(() => {
+    TokenManager.setOnUnauthenticatedListener(() => void endLocalSession("session_expired"));
     return () => TokenManager.setOnUnauthenticatedListener(null);
   }, [endLocalSession]);
 
@@ -220,7 +249,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // started can act or publish after this point, and the UI moves on immediately.
     const { accessToken, refreshToken } = TokenManager.getTokens();
     await TokenManager.clearTokens().catch(() => undefined);
-    await endLocalSession();
+    await endLocalSession("user");
 
     // Remote cleanup runs in the background with the captured credentials (never the
     // current session's), each step bounded, so it can't block or affect a newer login.
@@ -287,6 +316,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshToken: props.refreshToken,
     });
     void cacheUser(props.user);
+    identify(props.user.id);
+    // The verify response doesn't say whether the account is new, so no signup event.
+    track("login_completed", { login_method: "otp" });
     setSessionState((prev) => ({
       ...prev,
       ...profileState(props.user),

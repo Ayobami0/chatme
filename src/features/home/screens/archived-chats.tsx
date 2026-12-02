@@ -23,7 +23,7 @@ export default function ArchivedChatsScreen() {
     muteMutation,
     unmuteMutation,
   } = useArchivedConversations();
-  const removalMutation = useConversationRemoval();
+  const removalMutation = useConversationRemoval("chat_list");
   const { refetch } = archivedQuery;
 
   useEffect(() => {

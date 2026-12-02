@@ -1,7 +1,8 @@
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
+import { describeFailure } from "@core/analytics/errors";
 import { log } from "@logging";
 import { isStaleSession } from "@core/network/errors";
 import { getActiveConversation } from "./active-conversation";
@@ -10,6 +11,9 @@ import {
   conversationIdFromResponse,
 } from "./notification-routing";
 import { registerForPushNotifications } from "./push-registration";
+import { track } from "@core/analytics";
+import { markPendingEntry } from "@shared/navigation/analytics";
+import type { SessionStage } from "@shared/context/auth-context";
 
 /** Foreground behaviour: no banner for the chat the user is already looking at. */
 export function configureNotificationHandler() {
@@ -46,6 +50,12 @@ export function usePushRegistration() {
       } catch (error) {
         if (isStaleSession(error)) return;
         log.warn("Push registration failed", (error as Error)?.message);
+        if (Platform.OS === "ios" || Platform.OS === "android") {
+          track("push_registration_failed", {
+            platform: Platform.OS,
+            error_code: describeFailure(error).error_code,
+          });
+        }
       }
     };
 
@@ -72,20 +82,42 @@ export function usePushRegistration() {
  * active (`ready`), then routed through the id-only chat route, which validates
  * access and shows "not available" otherwise.
  */
-export function useNotificationRouting(ready: boolean) {
+export function useNotificationRouting(ready: boolean, stage: SessionStage = "app") {
   const [pendingId, setPendingId] = useState<string>();
+  const stageRef = useRef(stage);
+  useEffect(() => {
+    stageRef.current = stage;
+  }, [stage]);
 
   useEffect(() => {
     let active = true;
+    // The launch response and the listener can both report the same tap.
+    const seen = new Set<string>();
+    const opened = (
+      response: Notifications.NotificationResponse | null,
+      appState: "cold_start" | "background" | "foreground",
+    ) => {
+      const id = conversationIdFromResponse(response);
+      if (!active || !id || !response) return;
+      const tapId = response.notification.request.identifier;
+      if (seen.has(tapId)) return;
+      seen.add(tapId);
+      // No payload or ids are sent; the conversation id only drives routing.
+      track("notification_opened", {
+        notification_type: "message",
+        destination_type: "conversation",
+        app_state: appState,
+      });
+      markPendingEntry("notification", id, stageRef.current);
+      setPendingId(id);
+    };
 
-    void Notifications.getLastNotificationResponseAsync().then((response) => {
-      const id = conversationIdFromResponse(response);
-      if (active && id) setPendingId(id);
-    });
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const id = conversationIdFromResponse(response);
-      if (id) setPendingId(id);
-    });
+    void Notifications.getLastNotificationResponseAsync().then((response) =>
+      opened(response, "cold_start"),
+    );
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) =>
+      opened(response, AppState.currentState === "active" ? "foreground" : "background"),
+    );
 
     return () => {
       active = false;

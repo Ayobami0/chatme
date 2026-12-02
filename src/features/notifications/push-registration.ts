@@ -6,6 +6,8 @@ import { PushService } from "@services/push";
 import { log } from "@logging";
 import { getInstallationId } from "./installation-id";
 import { SessionHandle, TokenManager } from "@services/token-manager";
+import { track } from "@core/analytics";
+import { permissionResult } from "@core/analytics/permissions";
 
 export const MESSAGES_CHANNEL_ID = "messages";
 
@@ -18,7 +20,10 @@ async function ensurePermission(): Promise<boolean> {
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
   if (!current.canAskAgain) return false;
-  return (await Notifications.requestPermissionsAsync()).granted;
+  // Reported only when the user was actually asked.
+  const response = await Notifications.requestPermissionsAsync();
+  track("permission_result", { permission_type: "notifications", result: permissionResult(response) });
+  return response.granted;
 }
 
 /**
@@ -58,6 +63,8 @@ export async function registerForPushNotifications(
     { platform: Platform.OS, token: expoToken },
     { sessionGeneration: session.generation },
   );
+  // The token itself is never sent to analytics.
+  track("push_registration_completed", { platform: Platform.OS }, { session });
   return "registered";
 }
 

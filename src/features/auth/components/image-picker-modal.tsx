@@ -1,3 +1,5 @@
+import { track } from "@core/analytics";
+import { permissionResult } from "@core/analytics/permissions";
 import { AppBlurView, AppMediaAction, AppMediaUpload } from "@components";
 import { SolidCameraSvg, SolidPhotographSvg } from "@shared/components/svgs/icons";
 import { PickedImage } from "@shared/utils/media-file";
@@ -19,11 +21,19 @@ const explainDenied = (what: "camera" | "photos") =>
     ],
   );
 
+const trackSelected = () =>
+  track("attachment_selected", { entry_point: "profile_setup", message_type: "image", attachment_count: 1 });
+
 export default function ImagePickerModal(props: ImagePickerModalProps) {
   const { isVisible, onClose } = props;
 
   const handleTakePhoto = async () => {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
+    track("permission_result", {
+      permission_type: "camera",
+      result: permissionResult(permission),
+      entry_point: "profile_setup",
+    });
     if (!permission.granted) return explainDenied("camera");
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ["images"],
@@ -32,12 +42,18 @@ export default function ImagePickerModal(props: ImagePickerModalProps) {
       quality: 0.8,
     });
     if (!result.canceled && result.assets[0]) {
+      trackSelected();
       onClose(result.assets[0]);
     }
   };
 
   const handleChooseFromLibrary = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    track("permission_result", {
+      permission_type: "photos",
+      result: permissionResult(permission),
+      entry_point: "profile_setup",
+    });
     if (!permission.granted) return explainDenied("photos");
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
@@ -46,6 +62,7 @@ export default function ImagePickerModal(props: ImagePickerModalProps) {
       quality: 0.8,
     });
     if (!result.canceled && result.assets[0]) {
+      trackSelected();
       onClose(result.assets[0]);
     }
   };

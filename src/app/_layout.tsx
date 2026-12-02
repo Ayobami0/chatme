@@ -21,6 +21,7 @@ import {
   useAuth,
 } from "@shared/context/auth-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { useNavigationTracking } from "@shared/navigation/analytics";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 
 SplashScreen.preventAutoHideAsync();
@@ -42,7 +43,8 @@ function RootContent() {
   const { initialize, initialized, user, startupFailed } = auth;
   const stage = getSessionStage(auth);
   const isRestoring = usePersistedQueryCache(client, user?.id);
-  useNotificationRouting(initialized && stage === "app" && !isRestoring && !startupFailed);
+  useNotificationRouting(initialized && stage === "app" && !isRestoring && !startupFailed, stage);
+  useNavigationTracking(stage);
 
   useEffect(() => {
     initialize();

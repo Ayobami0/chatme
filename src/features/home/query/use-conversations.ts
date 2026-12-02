@@ -1,6 +1,7 @@
 import { queryKeys } from "@core/query/keys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationService } from "@services/conversation";
+import { trackSettingChanged } from "../analytics";
 import { MuteConversationDto } from "@shared/types/api";
 
 export function useConversations() {
@@ -21,22 +22,34 @@ export function useConversations() {
 
   const pinMutation = useMutation({
     mutationFn: (id: string) => ConversationService.pinConversation(id),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      trackSettingChanged("pin", true);
+      invalidate();
+    },
   });
 
   const unpinMutation = useMutation({
     mutationFn: (id: string) => ConversationService.unpinConversation(id),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      trackSettingChanged("pin", false);
+      invalidate();
+    },
   });
 
   const archiveMutation = useMutation({
     mutationFn: (id: string) => ConversationService.archiveConversation(id),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      trackSettingChanged("archive", true);
+      invalidate();
+    },
   });
 
   const unarchiveMutation = useMutation({
     mutationFn: (id: string) => ConversationService.unarchiveConversation(id),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      trackSettingChanged("archive", false);
+      invalidate();
+    },
   });
 
   const muteMutation = useMutation({
@@ -45,12 +58,18 @@ export function useConversations() {
       const data = typeof args === "string" ? { duration: "always" as const } : (args.data ?? { duration: "always" as const });
       return ConversationService.muteConversation(id, data);
     },
-    onSuccess: invalidate,
+    onSuccess: () => {
+      trackSettingChanged("mute", true);
+      invalidate();
+    },
   });
 
   const unmuteMutation = useMutation({
     mutationFn: (id: string) => ConversationService.unmuteConversation(id),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      trackSettingChanged("mute", false);
+      invalidate();
+    },
   });
 
   return {

@@ -1,3 +1,4 @@
+import { track } from "@core/analytics";
 import {
   AppText,
   AppView,
@@ -24,6 +25,8 @@ export default function SignInScreen() {
       { phoneNumber: `+${code.countryCallCode}${value.phoneNumber}` },
       {
         onSuccess: async (data) => {
+          // The challenge was accepted; this doesn't mean an SMS was delivered.
+          track("otp_requested", { request_kind: "initial" });
           setStage("otp", { data });
           router.push("/otp");
         },

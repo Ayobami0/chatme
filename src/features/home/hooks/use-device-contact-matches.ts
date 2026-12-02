@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DiscoveryService } from "@services/discovery";
 import { formatPhoneNumber, validatePhoneNumber } from "@shared/utils/phone";
 import { log } from "@logging";
+import { countBucket, track } from "@core/analytics";
+import { permissionResult } from "@core/analytics/permissions";
 import {
   applyContactMatches,
   chunk,
@@ -38,8 +40,14 @@ export function useDeviceContactMatches() {
     setStatus("loading");
 
     try {
-      const { status: permission } = await Contacts.requestPermissionsAsync();
+      const permissionResponse = await Contacts.requestPermissionsAsync();
+      const { status: permission } = permissionResponse;
       if (!isCurrent()) return;
+      track("permission_result", {
+        permission_type: "contacts",
+        result: permissionResult(permissionResponse),
+        entry_point: "new_chat",
+      });
       if (permission !== "granted") {
         setStatus("denied");
         return;
@@ -66,8 +74,18 @@ export function useDeviceContactMatches() {
       if (!isCurrent()) return;
 
       const matches = results.flatMap((r) => (r.status === "fulfilled" ? r.value.matches : []));
-      setContacts(applyContactMatches(loaded, matches));
-      setStatus(results.some((r) => r.status === "rejected") ? "error" : "ready");
+      const matched = applyContactMatches(loaded, matches);
+      setContacts(matched);
+      const failed = results.some((r) => r.status === "rejected");
+      setStatus(failed ? "error" : "ready");
+      if (!failed) {
+        // Counts only, in buckets; the contact list itself is never sent.
+        const matchedCount = matched.filter((c) => c.user).length;
+        track("contact_discovery_completed", {
+          matched_count_bucket: countBucket(matchedCount),
+          unmatched_count_bucket: countBucket(matched.length - matchedCount),
+        });
+      }
     } catch (error) {
       log.warn("Unable to load contacts", (error as Error)?.message);
       if (isCurrent()) setStatus("error");

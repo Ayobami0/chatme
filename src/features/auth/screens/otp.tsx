@@ -1,3 +1,5 @@
+import { track } from "@core/analytics";
+import { otpFailure } from "../analytics";
 import {
   AppButton,
   AppHeader,
@@ -66,7 +68,8 @@ function OtpForm({ challenge }: { challenge: PhoneVerificationResponse }) {
           // drop the auth screens from history and route to profile setup or chats.
           if (!data.user.profileComplete) setStage("name");
         },
-        onError: () => {
+        onError: (error) => {
+          track("otp_verification_failed", otpFailure(error));
           toast.show({ type: "error", text1: "Error", text2: "Invalid OTP" });
         },
       },
@@ -91,6 +94,7 @@ function OtpForm({ challenge }: { challenge: PhoneVerificationResponse }) {
       { challengeId: otpData.challengeId },
       {
         onSuccess: (data) => {
+          track("otp_requested", { request_kind: "resend" });
           setOtpData(data);
           setStage("otp", { data });
           setCountdown(data.resendInSeconds);

@@ -1,3 +1,4 @@
+import { track } from "@core/analytics";
 import {
   AppButton,
   AppFullScreenModal,
@@ -72,6 +73,7 @@ export function EditGroupModal({
     });
 
     if (!result.canceled && result.assets[0]?.uri) {
+      track("attachment_selected", { entry_point: "group_edit", message_type: "image", attachment_count: 1 });
       release(); // a different image needs its own upload
       setImageUri(result.assets[0].uri);
       setNewImage(result.assets[0]);

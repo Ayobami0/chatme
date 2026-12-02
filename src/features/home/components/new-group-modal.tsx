@@ -1,3 +1,5 @@
+import { track } from "@core/analytics";
+import { permissionResult } from "@core/analytics/permissions";
 import {
   AppButton,
   AppFullScreenModal,
@@ -402,10 +404,14 @@ function GroupCreationProgress2({
   setImage: (image: ImagePicker.ImagePickerAsset) => void;
 }) {
   const pickImage = async () => {
-    const permissionResult =
-      await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    track("permission_result", {
+      permission_type: "photos",
+      result: permissionResult(permission),
+      entry_point: "group_create",
+    });
 
-    if (!permissionResult.granted) {
+    if (!permission.granted) {
       Alert.alert(
         "Photo access needed",
         "Allow access to your photos in Settings to add a group photo.",
@@ -427,6 +433,7 @@ function GroupCreationProgress2({
 
     if (result.canceled || !result.assets[0]) return;
 
+    track("attachment_selected", { entry_point: "group_create", message_type: "image", attachment_count: 1 });
     setImage(result.assets[0]);
   };
 

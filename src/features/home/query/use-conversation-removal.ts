@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ConversationService } from "@services/conversation";
 import { ConversationModel } from "@shared/types/models";
 import { getRemovalAction } from "../utils/conversation-removal";
+import { track } from "@core/analytics";
 
 const removeConversation = (conversation: ConversationModel) => {
   switch (getRemovalAction(conversation)) {
@@ -19,12 +20,15 @@ const removeConversation = (conversation: ConversationModel) => {
  * Removes a conversation using the action that matches its type and the user's role
  * (see `getRemovalAction`), then drops it from every local cache.
  */
-export function useConversationRemoval() {
+export function useConversationRemoval(entryPoint: "chat_info" | "chat_list" = "chat_info") {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: removeConversation,
     onSuccess: (_, conversation) => {
+      if (getRemovalAction(conversation) === "leave-group") {
+        track("group_left", { entry_point: entryPoint });
+      }
       const without = (list?: ConversationModel[]) =>
         list?.filter((c) => c.id !== conversation.id);
 

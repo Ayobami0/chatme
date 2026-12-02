@@ -47,7 +47,7 @@ export default function ChatsScreen() {
     muteMutation,
     unmuteMutation,
   } = useConversations();
-  const removalMutation = useConversationRemoval();
+  const removalMutation = useConversationRemoval("chat_list");
 
   const { archivedQuery } = useArchivedConversations();
   const { data: archivedConversationsResp, refetch: refetchArcchived } =

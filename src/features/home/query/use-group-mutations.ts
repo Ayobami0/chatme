@@ -2,6 +2,7 @@ import { queryKeys } from "@core/query/keys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ConversationService } from "@services/conversation";
 import { CreateGroupConversationDto } from "@shared/types/api";
+import { countBucket, track } from "@core/analytics";
 
 export function useCreateGroup() {
   const queryClient = useQueryClient();
@@ -9,7 +10,13 @@ export function useCreateGroup() {
   return useMutation({
     mutationFn: (payload: CreateGroupConversationDto) =>
       ConversationService.createGroupConversation(payload),
-    onSuccess: () => {
+    onSuccess: (_conversation, payload) => {
+      // The create response confirms a new group (reopening a chat never reaches here).
+      track("conversation_creation_confirmed", {
+        conversation_type: "group",
+        member_count_bucket: countBucket(payload.participantIds.length + 1),
+        has_photo: Boolean(payload.avatarMediaId),
+      });
       void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
     },
   });
